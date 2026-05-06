@@ -4,7 +4,7 @@ const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY || "" });
 
 export const MODELS = {
   primary: "gemini-3-flash-preview",
-  reasoning: "gemini-3.1-pro-preview",
+  reasoning: "gemini-3-flash-preview", // Temporary override for higher stability
 };
 
 export async function analyzeExperience(text: string) {
@@ -29,13 +29,24 @@ export async function analyzeExperience(text: string) {
       responseMimeType: "application/json",
     }
   });
-  return JSON.parse(result.text || "{}");
+  try {
+    const text = result.text || "{}";
+    return JSON.parse(text);
+  } catch (e) {
+    console.error("Failed to parse analysis result:", e);
+    // Return a basic fallback structure if parsing fails
+    return {
+      strengths: [],
+      capabilities: [],
+      highlights: [],
+      suggestions: [],
+      summary: "画像分析中遇到格式挑战，请尝试刷新或补充更多经历内容。"
+    };
+  }
 }
 
 export async function tailorResume(experience: string, jd: string, onChunk?: (text: string) => void) {
-  const result = await ai.models.generateContentStream({
-    model: MODELS.reasoning,
-    contents: `你是一个资深的职业顾问和高级HR，擅长根据目标岗位JD挖掘候选人价值并优化简历。
+  const prompt = `你是一个资深的职业顾问和高级HR，擅长根据目标岗位JD挖掘候选人价值并优化简历。
     
     请根据用户的【真实经历】和【目标岗位JD】，完成以下任务：
     
@@ -54,22 +65,40 @@ export async function tailorResume(experience: string, jd: string, onChunk?: (te
     目标岗位JD：
     ${jd}
     
-    请在回复中清晰地划分出“JD分析与修改建议”和“优化后简历初稿”两个模块。`,
-  });
+    请在回复中清晰地划分出“JD分析与修改建议”和“优化后简历初稿”两个模块。`;
 
-  let fullText = "";
-  for await (const chunk of result) {
-    const chunkText = chunk.text;
-    fullText += chunkText;
-    if (onChunk) onChunk(fullText);
+  try {
+    const result = await ai.models.generateContentStream({
+      model: MODELS.reasoning,
+      contents: prompt,
+    });
+
+    let fullText = "";
+    for await (const chunk of result) {
+      const chunkText = chunk.text || "";
+      fullText += chunkText;
+      if (onChunk) onChunk(fullText);
+    }
+    return fullText;
+  } catch (error) {
+    console.error("Reasoning model failed in tailorResume, falling back to primary:", error);
+    const result = await ai.models.generateContentStream({
+      model: MODELS.primary,
+      contents: prompt,
+    });
+
+    let fullText = "";
+    for await (const chunk of result) {
+      const chunkText = chunk.text || "";
+      fullText += chunkText;
+      if (onChunk) onChunk(fullText);
+    }
+    return fullText;
   }
-  return fullText;
 }
 
 export async function prepareInterview(resume: string, jd: string, onChunk?: (text: string) => void) {
-  const result = await ai.models.generateContentStream({
-    model: MODELS.reasoning,
-    contents: `根据以下简历和目标岗位JD，为用户生成一套深度的【AI模拟面试题及回答攻略】。
+  const prompt = `根据以下简历和目标岗位JD，为用户生成一套深度的【AI模拟面试题及回答攻略】。
 
     请生成至少10个面试问题，要求覆盖以下类型：
     - **行为面试题 (Behavioral Questions)**：基于过去行为预测未来表现。
@@ -89,16 +118,37 @@ export async function prepareInterview(resume: string, jd: string, onChunk?: (te
     目标岗位JD：
     ${jd}
     
-    请以精美的Markdown格式输出。`,
-  });
+    请以精美的Markdown格式输出。`;
 
-  let fullText = "";
-  for await (const chunk of result) {
-    const chunkText = chunk.text;
-    fullText += chunkText;
-    if (onChunk) onChunk(fullText);
+  try {
+    const result = await ai.models.generateContentStream({
+      model: MODELS.reasoning,
+      contents: prompt,
+    });
+
+    let fullText = "";
+    for await (const chunk of result) {
+      const chunkText = chunk.text || "";
+      fullText += chunkText;
+      if (onChunk) onChunk(fullText);
+    }
+    return fullText;
+  } catch (error) {
+    console.error("Reasoning model failed in prepareInterview, falling back to primary:", error);
+    // Fallback to primary model
+    const result = await ai.models.generateContentStream({
+      model: MODELS.primary,
+      contents: prompt,
+    });
+
+    let fullText = "";
+    for await (const chunk of result) {
+      const chunkText = chunk.text || "";
+      fullText += chunkText;
+      if (onChunk) onChunk(fullText);
+    }
+    return fullText;
   }
-  return fullText;
 }
 
 export async function reviewInterview(transcript: string, onChunk?: (text: string) => void) {
@@ -118,7 +168,7 @@ export async function reviewInterview(transcript: string, onChunk?: (text: strin
 
   let fullText = "";
   for await (const chunk of result) {
-    const chunkText = chunk.text;
+    const chunkText = chunk.text || "";
     fullText += chunkText;
     if (onChunk) onChunk(fullText);
   }

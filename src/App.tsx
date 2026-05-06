@@ -104,6 +104,15 @@ export default function App() {
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [resetKey, setResetKey] = useState(0);
+
+  const handleNewApplication = useCallback(() => {
+    if (confirm("确定要启动新的申请单吗？当前岗位的 JD 和定制简历将会被重置。")) {
+      localStorage.removeItem("career_pilot_tailored_resume");
+      setResetKey(prev => prev + 1);
+      setActiveTab("resume");
+    }
+  }, []);
 
   // Persistence: Load
   useEffect(() => {
@@ -232,7 +241,10 @@ export default function App() {
                  LIVE ANALYTICS
               </div>
             )}
-            <button className="px-3 py-1.5 bg-blue-600 text-white rounded text-[12px] font-bold hover:bg-blue-700 transition-colors shadow-sm">
+            <button 
+              onClick={handleNewApplication}
+              className="px-3 py-1.5 bg-blue-600 text-white rounded text-[12px] font-bold hover:bg-blue-700 transition-colors shadow-sm"
+            >
                + 新建申请单
             </button>
           </div>
@@ -273,6 +285,7 @@ export default function App() {
                   onUpload={handleFileUpload}
                   onProfileUpdate={(p) => setUserProfile(p)}
                   onStart={() => setActiveTab("profiler")}
+                  resetKey={resetKey}
                 />
               )}
             </AnimatePresence>
@@ -283,7 +296,7 @@ export default function App() {
   );
 }
 
-function TabContent({ tab, profile, onUpload, onProfileUpdate, onStart }: { tab: Tab, profile: UserProfile | null, onUpload: (f: File[]) => void, onProfileUpdate: (p: UserProfile) => void, onStart: () => void }) {
+function TabContent({ tab, profile, onUpload, onProfileUpdate, onStart, resetKey }: { tab: Tab, profile: UserProfile | null, onUpload: (f: File[]) => void, onProfileUpdate: (p: UserProfile) => void, onStart: () => void, resetKey: number }) {
   switch (tab) {
     case "landing":
       return (
@@ -298,21 +311,43 @@ function TabContent({ tab, profile, onUpload, onProfileUpdate, onStart }: { tab:
         </motion.div>
       );
     case "dashboard":
-      return <DashboardView profile={profile} onUpload={onUpload} />;
+      return <DashboardView profile={profile} onUpload={onUpload} onNavigate={onStart} onProfileUpdate={onProfileUpdate} />;
     case "profiler":
       return <ProfilerView profile={profile} onUpload={onUpload} onProfileUpdate={onProfileUpdate} />;
     case "resume":
-      return <ResumeView profile={profile} />;
+      return <ResumeView key={`resume-${resetKey}`} profile={profile} />;
     case "interview-prep":
-      return <InterviewPrepView profile={profile} />;
+      return <InterviewPrepView key={`prep-${resetKey}`} profile={profile} />;
     case "interview-review":
-      return <InterviewReviewView profile={profile} />;
+      return <InterviewReviewView key={`review-${resetKey}`} profile={profile} />;
     default:
       return null;
   }
 }
 
-function DashboardView({ profile, onUpload }: { profile: UserProfile | null, onUpload: (f: File[]) => void }) {
+function DashboardView({ profile, onUpload, onNavigate, onProfileUpdate }: { profile: UserProfile | null, onUpload: (f: File[]) => void, onNavigate: () => void, onProfileUpdate: (p: UserProfile) => void }) {
+  const [quickExtra, setQuickExtra] = useState("");
+  const [isUpdating, setIsUpdating] = useState(false);
+
+  const handleQuickSupplement = async () => {
+    if (!profile || !quickExtra) return;
+    setIsUpdating(true);
+    try {
+      const combined = `${profile.rawExperience}\n\n补充经历：\n${quickExtra}`;
+      const analysis = await analyzeExperience(combined);
+      onProfileUpdate({
+        ...analysis,
+        rawExperience: combined
+      });
+      setQuickExtra("");
+      alert("经历补充成功！画像已更新。");
+    } catch (err) {
+      alert("更新失败，请稍后重试");
+    } finally {
+      setIsUpdating(false);
+    }
+  };
+
   if (!profile) {
     return (
       <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-10 py-6">
@@ -330,7 +365,19 @@ function DashboardView({ profile, onUpload }: { profile: UserProfile | null, onU
               不仅解析经历，更发现价值。整合简历重构、面试模拟与复盘反馈的一站式职场助手。
             </p>
             <div className="flex flex-wrap gap-3">
-              <button className="px-6 py-3 bg-blue-600 text-white rounded font-bold shadow-lg shadow-blue-100 hover:bg-blue-700 transition-all text-[13px]">
+              <button 
+                onClick={() => {
+                   const input = document.createElement('input');
+                   input.type = 'file';
+                   input.multiple = true;
+                   input.onchange = (e: any) => {
+                     const files = Array.from(e.target.files) as File[];
+                     onUpload(files);
+                   };
+                   input.click();
+                }}
+                className="px-6 py-3 bg-blue-600 text-white rounded font-bold shadow-lg shadow-blue-100 hover:bg-blue-700 transition-all text-[13px]"
+              >
                 上传开始分析
               </button>
               <button className="px-6 py-3 bg-white border border-slate-200 text-slate-800 rounded font-bold hover:bg-slate-50 transition-all text-[13px]">
@@ -375,7 +422,7 @@ function DashboardView({ profile, onUpload }: { profile: UserProfile | null, onU
              </div>
              <div>
                <p className="font-bold text-sm text-slate-800">当前活跃用户</p>
-               <p className="text-[11px] text-slate-500">已上传 1 份简历</p>
+               <p className="text-[11px] text-slate-500">已上传核心简历</p>
              </div>
            </div>
            <div className="pt-2">
@@ -421,18 +468,44 @@ function DashboardView({ profile, onUpload }: { profile: UserProfile | null, onU
                       <span className="text-[10px] font-bold px-1.5 py-0.5 bg-blue-100 text-blue-700 rounded uppercase">AI Recommended</span>
                    </div>
                    <p className="text-[12px] text-slate-500 leading-relaxed">{s.reason}</p>
-                   <button className="text-[11px] font-bold text-slate-400 hover:text-blue-600 transition-colors mt-1 w-fit">点击生成此岗位的匹配简历 →</button>
+                   <button 
+                    onClick={() => onNavigate()}
+                    className="text-[11px] font-bold text-slate-400 hover:text-blue-600 transition-colors mt-1 w-fit"
+                   >
+                    点击生成此岗位的匹配简历 →
+                   </button>
                 </div>
               ))}
            </div>
         </div>
 
         <div className="p-5 bg-white border border-slate-200 rounded-lg">
+           <div className="text-[11px] font-bold text-slate-400 uppercase tracking-widest mb-3 italic">快速补全经历</div>
+           <textarea 
+            value={quickExtra}
+            onChange={(e) => setQuickExtra(e.target.value)}
+            placeholder="在此直接粘贴想要额外补充的工作内容、项目细节..."
+            className="w-full h-24 p-3 rounded bg-slate-50 border border-slate-100 focus:ring-1 focus:ring-blue-500 outline-none text-[12px] font-medium transition-all"
+           />
+           <button 
+            onClick={handleQuickSupplement}
+            disabled={isUpdating || !quickExtra}
+            className="w-full mt-2 py-2 bg-slate-900 text-white rounded text-[11px] font-bold uppercase tracking-widest hover:bg-black disabled:opacity-50 transition-colors flex items-center justify-center gap-2"
+           >
+            {isUpdating ? "更新中..." : "追加到当前简历"}
+            <Sparkles className="w-3.5 h-3.5" />
+           </button>
+        </div>
+
+         <div className="p-5 bg-white border border-slate-200 rounded-lg">
            <div className="text-[11px] font-bold text-slate-400 uppercase tracking-widest mb-4">快速操作</div>
            <div className="grid grid-cols-2 gap-3">
-              <button className="p-3 bg-white border border-slate-200 rounded hover:bg-slate-50 text-[12px] font-bold text-slate-700 text-left transition-colors">
+              <button 
+                onClick={onNavigate}
+                className="p-3 bg-white border border-slate-200 rounded hover:bg-slate-50 text-[12px] font-bold text-slate-700 text-left transition-colors"
+              >
                  <Sparkles className="w-3.5 h-3.5 text-blue-500 mb-2" />
-                 更新画像
+                 补充经历 / 更新画像
               </button>
               <button className="p-3 bg-white border border-slate-200 rounded hover:bg-slate-50 text-[12px] font-bold text-slate-700 text-left transition-colors">
                  <Search className="w-3.5 h-3.5 text-sky-500 mb-2" />
@@ -461,7 +534,19 @@ function DashboardView({ profile, onUpload }: { profile: UserProfile | null, onU
                 </div>
               ))}
            </div>
-           <div className="p-3 border border-dashed border-slate-200 rounded bg-slate-50/50 text-center text-[11px] text-slate-500 font-bold cursor-pointer hover:bg-white transition-colors">
+           <div 
+            onClick={() => {
+              const input = document.createElement('input');
+              input.type = 'file';
+              input.multiple = true;
+              input.onchange = (e: any) => {
+                const files = Array.from(e.target.files) as File[];
+                onUpload(files);
+              };
+              input.click();
+            }}
+            className="p-3 border border-dashed border-slate-200 rounded bg-slate-50/50 text-center text-[11px] text-slate-500 font-bold cursor-pointer hover:bg-white transition-colors"
+           >
               + 上传新文件
            </div>
         </div>
@@ -552,7 +637,25 @@ function ProfilerView({ profile, onUpload, onProfileUpdate }: { profile: UserPro
            <UserCircle className="w-3.5 h-3.5" />
            职业画像提取引擎
         </div>
-        <h2 className="text-xl font-extrabold mb-4 leading-tight">{profile.summary}</h2>
+        <div className="flex justify-between items-start mb-4">
+          <h2 className="text-xl font-extrabold leading-tight">{profile.summary}</h2>
+          <button 
+            onClick={() => {
+              const input = document.createElement('input');
+              input.type = 'file';
+              input.multiple = true;
+              input.onchange = (e: any) => {
+                const files = Array.from(e.target.files) as File[];
+                onUpload(files);
+              };
+              input.click();
+            }}
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-white/10 hover:bg-white/20 text-white rounded text-[10px] font-bold transition-all uppercase border border-white/10 shrink-0"
+          >
+            <Upload className="w-3.5 h-3.5" />
+            重新上传简历
+          </button>
+        </div>
         <div className="flex flex-wrap gap-1.5 pt-2 border-t border-white/5">
            {profile.capabilities.map((c, i) => (
              <span key={i} className="px-2.5 py-1 bg-white/5 border border-white/10 text-[11px] font-bold rounded uppercase tracking-tighter hover:bg-white/10 transition-colors">
@@ -673,10 +776,16 @@ function ResumeView({ profile }: { profile: UserProfile | null }) {
       const res = await tailorResume(profile.rawExperience, jd, (chunk) => {
         setOptimizedResume(chunk);
       });
-      if (res) localStorage.setItem("career_pilot_tailored_resume", res);
+      if (res) {
+        localStorage.setItem("career_pilot_tailored_resume", res);
+      } else if (!optimizedResume) {
+        throw new Error("EMPTY_RESPONSE");
+      }
     } catch (err: any) {
       console.error(err);
-      setError("演算任务超时或解析异常，请重新尝试。");
+      setError(err?.message === "EMPTY_RESPONSE" 
+        ? "AI 未能生成有效的简历优化建议，请检查 JD 描述是否过短。" 
+        : "演算任务超时或解析异常，请重新尝试。");
     } finally {
       setLoading(false);
     }
@@ -724,8 +833,18 @@ function ResumeView({ profile }: { profile: UserProfile | null }) {
           )}
         </div>
         <div className="w-full flex-1 min-h-[650px] h-[calc(100vh-220px)] p-8 rounded-lg bg-white border border-slate-200 overflow-auto markdown-body shadow-sm scrollbar-thin">
-          {optimizedResume ? (
-            <ReactMarkdown>{optimizedResume}</ReactMarkdown>
+          {optimizedResume || loading ? (
+             <>
+               {loading && !optimizedResume ? (
+                 <div className="flex flex-col items-center justify-center h-full gap-4">
+                   <div className="w-12 h-12 border-4 border-slate-100 border-t-blue-500 rounded-full animate-spin" />
+                   <p className="text-[13px] font-bold text-slate-500 uppercase tracking-widest animate-pulse">正在重构您的专家级简历...</p>
+                   <p className="text-[11px] text-slate-400">正在应用 STAR 原则与 JD 关键词对齐算法</p>
+                 </div>
+               ) : (
+                 <ReactMarkdown>{optimizedResume || ""}</ReactMarkdown>
+               )}
+             </>
           ) : (
              <div className="flex flex-col items-center justify-center h-full text-slate-300">
                <div className="p-4 rounded-full bg-slate-50 mb-4">
@@ -760,9 +879,15 @@ function InterviewPrepView({ profile }: { profile: UserProfile | null }) {
       const res = await prepareInterview(profile.rawExperience, jd, (chunk) => {
         setPrepResult(chunk);
       });
+      // Check res which is the final accumulated text from prepareInterview
+      if (!res) {
+        throw new Error("EMPTY_RESPONSE");
+      }
     } catch (err: any) {
-      console.error(err);
-      setError("AI 模拟舱连接超时，请尝试精简岗位描述。");
+      console.error("Prep Error:", err);
+      setError(err?.message === "EMPTY_RESPONSE" 
+        ? "AI 分机未能捕获有效信号，请尝试微调 JD 描述或换一个岗位重试。" 
+        : "模拟舱连接异常，请检查网络或精简岗位要求后再启动。");
     } finally {
       setLoading(false);
     }
@@ -816,9 +941,17 @@ function InterviewPrepView({ profile }: { profile: UserProfile | null }) {
           )}
         </div>
         
-        {prepResult ? (
+        {prepResult || loading ? (
           <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="flex-1 p-8 bg-white border border-slate-200 rounded-lg markdown-body shadow-sm overflow-auto scrollbar-thin">
-             <ReactMarkdown>{prepResult}</ReactMarkdown>
+             {loading && !prepResult ? (
+                <div className="flex flex-col items-center justify-center h-80 gap-4">
+                  <div className="w-12 h-12 border-4 border-sky-100 border-t-sky-500 rounded-full animate-spin" />
+                  <p className="text-[13px] font-bold text-slate-500 uppercase tracking-widest animate-pulse">正在演算深度模拟面试题...</p>
+                  <p className="text-[11px] text-slate-400">Gemini 正在针对 JD 进行基因级匹配与提问预测</p>
+                </div>
+             ) : (
+                <ReactMarkdown>{prepResult || ""}</ReactMarkdown>
+             )}
           </motion.div>
         ) : (
           <div className="flex-1 border-2 border-dashed border-slate-200 rounded-lg flex flex-col items-center justify-center text-slate-300 gap-3 grayscale opacity-30 bg-white/50">
